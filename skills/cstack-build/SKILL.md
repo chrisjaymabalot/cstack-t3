@@ -6,8 +6,9 @@ description: Use when the user's message starts with or mentions "cstack-build".
 # cstack-build
 
 The rest of the user's message is the feature. Work through the steps in order. Stop for the
-user only at the goal OK in step 1, and for a decision no experiment can settle. Everything
-else you decide, and you list those decisions in the PR.
+user only at the goal OK in step 1, when the break loop has not converged after 10 rounds, and
+for a decision no experiment can settle. Everything else you decide, and you list those
+decisions in the PR.
 
 ## 1. Goal
 

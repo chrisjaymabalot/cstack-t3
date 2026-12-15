@@ -6,8 +6,9 @@ description: Use when the user's message starts with or mentions "cstack-fix".
 # cstack-fix
 
 The rest of the user's message is the bug. Work through the steps in order. Stop for the user
-only at the goal OK in step 1, and for a decision no experiment can settle. Everything else
-you decide, and you list those decisions in the PR.
+only at the goal OK in step 1, when the break loop has not converged after 10 rounds, and for a
+decision no experiment can settle. Everything else you decide, and you list those decisions in
+the PR.
 
 Every line you ship must trace back to evidence you saw. A change that "might help" is a
 guess. Revert it.

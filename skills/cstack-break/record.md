@@ -19,19 +19,21 @@ because the folder is named after the branch.
 | `proof.md` | `cstack-build`, `cstack-fix` | How the change was proven: commands, outputs, screenshot paths. |
 | `rounds.tsv` | `cstack-break` | One row per round. |
 | `findings.tsv` | `cstack-break` | One row per finding. |
+| `stopped` | `cstack-break` | Present only when the user stopped the loop after round 10 with fixes unreviewed. |
 
 ## rounds.tsv
 
 Tab-separated, with this header row:
 
 ```
-round	kind	adversaries	base	head	added	removed	started	note
+round	kind	adversaries	voters	base	head	added	removed	started	note
 ```
 
 - `round`: 1, 2, 3… Never reused, also across post-PR rounds.
 - `kind`: `loop`, `post-pr-small` or `post-pr-full`.
 - `adversaries`: the names from [config.md](config.md) that ran this round, comma-separated
   (`Opus,Sol,Neon`). Fill it in once all replied, including adversaries that found nothing.
+- `voters`: the names that voted this round, the same way. Empty when no vote was needed.
 - `base`, `head`: full SHAs. `head` is the commit the adversaries reviewed.
 - `added`, `removed`: from `git diff --numstat <base> <head>`, summed over the change.
 - `started`: ISO time. `note`: anything unusual (a goal change the user made, a failed launch).
@@ -41,7 +43,7 @@ round	kind	adversaries	base	head	added	removed	started	note
 Tab-separated, with this header row:
 
 ```
-id	round	by	severity	location	claim	repro	status	commit	arbiter	reopens	note
+id	round	by	severity	location	claim	repro	status	commit	vote	reopens	note
 ```
 
 - `id`: `r<round>-<n>`, such as `r2-3`.
@@ -50,17 +52,16 @@ id	round	by	severity	location	claim	repro	status	commit	arbiter	reopens	note
 - `severity`: `blocker`, `should`, `nit`, `overbuild` or `concern`.
 - `location`: `file:line`. `claim`: one sentence. `repro`: the one-line command, or empty.
 - `status`, one of:
-  - `fixed`: changed in `commit`.
-  - `removed`: overbuilt code deleted in `commit`.
-  - `kept`: overbuilt code kept, with the reason in `note`.
+  - `fixed`: changed in `commit`. A blocker or should needs a majority of FIX votes.
+  - `removed`: overbuilt code deleted in `commit`, after a majority of FIX votes.
+  - `voted-down`: a blocker, should or overbuild without a majority of FIX votes. Not acted on.
   - `dropped`: did not reproduce when you reran it.
-  - `closed`: the arbiter agreed with your dispute.
-  - `filtered`: a repeat of a finding the arbiter already closed. Name it in `note`.
+  - `filtered`: a repeat of a finding voted down in an earlier round. Name it in `note`.
   - `noted`: a nit or concern recorded and not acted on.
   - `escalated`: a security, auth, data-loss or permissions concern you could not reproduce.
   - `open`: not resolved yet. Nothing may stay `open` when the loop ends.
 - `commit`: short SHA, for `fixed` and `removed`.
-- `arbiter`: empty, `dispute-upheld` or `finding-upheld`.
+- `vote`: the tally as FIX/NIT/NOT REAL counts, such as `2/1/0`. Empty when not voted on.
 - `reopens`: the id of an earlier fixed finding this one is the same as (the fix did not hold).
 - `note`: one line.
 

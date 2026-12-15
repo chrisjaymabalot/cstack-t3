@@ -38,8 +38,12 @@ report it as a concern and say what you tried.
 
 Severity:
 - blocker: the case the goal is about does not work.
-- should: a real bug that callers will hit, within the goal.
-- nit: anything else: other paths, rare cases, small costs, style.
+- should: a bug that a normal user of the goal's case hits: default settings, ordinary
+  inputs, a normal network and ordinary timing. A security, privacy or data-loss bug is a
+  should even when it is rare.
+- nit: anything else: a specific race or ordering of events, a failure during another
+  failure, non-default settings (forced colors, enlarged text or spacing), rare inputs, other
+  paths, small costs, style.
 - overbuild: code, tests, options or guards the goal does not need. Name the code and say why
   the goal does not need it. No run needed.
 - concern: something you believe is wrong but could not prove with a run.
@@ -51,6 +55,7 @@ FINDINGS: <count>
 SEVERITY: blocker | should | nit | overbuild | concern
 WHERE: <file>:<line>
 CLAIM: <one sentence>
+HITS: <who hits it, doing what, and how often, or "none" for overbuild>
 REPRO: <one-line command, or "none">
 GOT: <the relevant output>
 EXPECTED: <what the goal requires>
