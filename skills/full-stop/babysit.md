@@ -12,7 +12,7 @@ every watcher on a GitHub account shares one rate limit.
 `watch_pull_request` and end your turn. T3 wakes you when a check fails, the required checks
 pass, someone comments or reviews, or the branch conflicts.
 
-- Only the thread that owns the PR watches it. A delegated child (an adversary, an arbiter, any
+- Only the thread that owns the PR watches it. A delegated child (an adversary, a voter, any
   `delegate_task` child) never calls `watch_pull_request`.
 - A wake is news, not a merge decision. Check the merge gate yourself.
 - T3 reports conflicts but not a branch that is merely behind. Check for BEHIND yourself.
@@ -52,8 +52,13 @@ Anything that changes the code after the PR opened gets rechecked by
 | What changed | Recheck |
 | --- | --- |
 | Wording only (comments, docs), or a rebase with an identical patch (`git patch-id` unchanged) | None |
-| A small fix: a CI fix, a review-bot finding, a conflict resolution | `post-pr-small`: one round with all adversaries on the new changes, fix what it proves, no second round |
-| New behavior, a redesign, or a big change | `post-pr-full`: the full loop over the whole change |
+| A fix that adds no behavior and touches only files the PR already changed (see below), such as a CI fix, a review-bot finding or a conflict resolution | `post-pr-small`: one round with all adversaries on the new changes and a vote, fix what is voted FIX, no second round |
+| Anything else: new behavior, a redesign, or a file the PR did not change before | `post-pr-full`: the full loop over the whole change |
+
+To check the files, compare `git diff --name-only <current base> HEAD` with
+`git diff --name-only <base> <head>` from the last row of `rounds.tsv`. Every file in the first
+list must be in the second. Comparing whole-PR file lists, not the new commits alone,
+keeps a rebase from counting the base branch's files as new.
 
 Batch fixes into one push when you can, then recheck that push once. After the recheck, update
 the PR's break-loop section ([pr.md](pr.md)).

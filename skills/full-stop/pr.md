@@ -39,7 +39,7 @@ Then, in this order, leaving out any part with nothing to say:
    before and after, or what you saw in the app. Attach screenshots when they help and you can
    upload them.
 3. **Decisions**: choices you made without asking the user, one line each.
-4. **Follow-ups**: nits and out-of-scope items you declined, one line each.
+4. **Follow-ups**: voted-down findings, nits and out-of-scope items you declined, one line each.
 5. **Break loop**: the output of `../cstack-break/scripts/report`, pasted whole, markers included.
 6. **Last line**: the model and harness that made the change, for example
    `Created with Claude Opus 5.5 in T3 Code.` Use the name the harness reports, and never guess

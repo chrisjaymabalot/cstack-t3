@@ -14,16 +14,10 @@ show.
 | Sol | Codex | `gpt-6.2-sol` | high |
 | Neon | Antigravity | `gemini-4-neon` | medium |
 
-## Arbiter
+## Voters
 
-Always from a different family than the developer, so it does not share the developer's blind
-spots. The developer is the model running the main thread.
-
-| Developer's family | Arbiter | Provider | Model | Effort |
-| --- | --- | --- | --- | --- |
-| Claude | Sol | Codex | `gpt-6.2-sol` | xhigh |
-| Codex | Opus | Claude | `claude-opus-5-5` | xhigh |
-| Anything else | Opus | Claude | `claude-opus-5-5` | xhigh |
+One voter per adversary above, on the same model and effort, fresh for every vote. The name is
+what the record shows in `voters`.
 
 ## Effort option names
 

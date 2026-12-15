@@ -1,4 +1,4 @@
-# Launching adversaries and the arbiter
+# Launching adversaries and voters
 
 Each one needs its own fresh agent, on the model and effort in [config.md](config.md), in its
 own checkout of the exact commit under review. cstack always runs in a T3 Code thread, so
@@ -15,10 +15,10 @@ ids. Then start each agent with `delegate_task`:
   edits stay out, which is why the change must be committed first.
 - `role: "review"`, `mode: "async"`, and a new `clientRequestId` every time.
 
-Start all adversaries in the same message. Then wait for T3's notifications: do not poll with
-`task_status`, `sleep` or watchers. Every round and every dispute is a new `delegate_task`, never
-a message to an earlier child (`t3_thread_send`). An agent you no longer need gets
-`task_cancel`.
+Start all adversaries in the same message, and later all voters in the same message. Then
+wait for T3's notifications: do not poll with `task_status`, `sleep` or watchers. Every round
+and every vote is a new `delegate_task`, never a message to an earlier child
+(`t3_thread_send`). An agent you no longer need gets `task_cancel`.
 
 ## When a model cannot run
 

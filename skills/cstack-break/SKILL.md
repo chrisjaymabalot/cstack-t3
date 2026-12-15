@@ -6,18 +6,23 @@ description: Use when the user says "cstack-break", or when another cstack skill
 # cstack-break
 
 You are the developer. Fresh adversaries, one from each model family in
-[config.md](config.md), try to break the change. You fix what they prove. A new set of fresh
-adversaries, who know nothing about earlier rounds, then gets the identical brief. The loop
-ends when a fresh round finds nothing real.
+[config.md](config.md), try to break the change. Fresh voters, one from each family, then
+decide which proven findings are worth fixing. You fix only what they vote to fix. A new set of
+fresh adversaries, who know nothing about earlier rounds, then gets the identical brief. The
+loop ends when a round has nothing voted to fix.
 
 | Role | Memory | Job |
 | --- | --- | --- |
 | Developer (you, the main thread) | Keeps context | Reruns every repro, fixes, keeps the record |
 | Adversaries (all in config.md) | Fresh every round | Break the change and prove each finding |
-| Arbiter (config.md) | Fresh per dispute | Settles findings you dispute |
+| Voters (all in config.md) | Fresh every vote | Decide which findings the goal needs fixed |
 
-You never judge your own work alone. A finding that reproduces is fixed, or it goes to the
-arbiter. You may not drop it, downgrade it, or call it out of scope on your own.
+You never judge your own work alone. A finding that reproduces goes to the vote. You may not
+drop it, downgrade it, or call it out of scope on your own: put your objection in the vote.
+
+The vote exists so the loop spends rounds only on what at least two model families agree
+matters. A should that one reviewer reads generously, such as a rare race or a non-default
+setting, would otherwise force a fix and another full round.
 
 ## Before round 1
 
@@ -36,46 +41,59 @@ arbiter. You may not drop it, downgrade it, or call it out of scope on your own.
 ## A round
 
 1. **Record.** Append the round to `rounds.tsv` with the head SHA and diff size. Fill in
-   `adversaries` once all have replied.
+   `adversaries` once all have replied, and `voters` if a vote ran.
 2. **Launch** all adversaries at the same time, fresh, with the brief in
-   [adversary.md](adversary.md). [launch.md](launch.md) says how in each harness. Change no code
-   while they run.
+   [adversary.md](adversary.md). [launch.md](launch.md) says how. Change no code while they
+   run.
 3. **Collect** every reply. If one fails or returns garbage, launch a fresh one with the same
    brief. Never count a failed adversary as a clean result.
 4. **Triage.** Log each finding in `findings.tsv` first, then:
    - **Merge duplicates.** Findings with the same cause become one row, with `by` naming
      every adversary that reported it.
-   - **Filter repeats.** A finding the arbiter already closed in an earlier round is
-     `filtered`, naming the earlier id. Only arbiter-closed findings are filtered. A finding
-     you fixed earlier that is back is new: log it with `reopens` set.
+   - **Filter repeats.** A finding the vote turned down in an earlier round is `filtered`,
+     naming the earlier id. Only voted-down findings are filtered. A finding you fixed earlier
+     that is back is new: log it with `reopens` set.
    - **Reproduce** every blocker, should and nit in your own checkout, using the repro and
      files the adversary gave. A finding that does not reproduce is `dropped`.
-5. **Resolve** what survived:
-   - **Blocker or should:** fix it with the smallest change that makes the repro pass. Add the
-     repro as a test when the repo has a test setup. One commit per finding, with its id in the
-     commit message, then `fixed` with the commit. If you think it is wrong, out of scope, or a
-     lower severity, it is a dispute: send it to the arbiter with [arbiter.md](arbiter.md).
-     `FIX` means fix it (`arbiter` = `finding-upheld`). `CLOSE` means `closed`
-     (`arbiter` = `dispute-upheld`).
-   - **Overbuild flagged by one adversary:** remove the code (`removed`), or keep it with a
-     one-line reason (`kept`). The reason goes in the PR.
-   - **Overbuild flagged by two or more adversaries on the same code in one round:** treat it
-     as a should. Remove it, or dispute it with the arbiter.
    - **Nit:** `noted`. You may fix a nit that changes no behavior (a comment, a name, a doc)
      and mark it `fixed`. Never change behavior for a nit. List the rest as follow-ups.
    - **Concern:** `noted`. If it is about security, auth, data loss or permissions, try to
-     reproduce it yourself. If it reproduces, it becomes a blocker or should. If not, mark it
-     `escalated`, so it is flagged at the top of the PR. The loop does not wait for it.
-6. **Check your fixes.** Run the checks again after fixing. If a fix grew the diff, look for a
+     reproduce it yourself. If it reproduces, log it as a should and it goes to the vote. If
+     not, mark it `escalated`, so it is flagged at the top of the PR. The loop does not wait
+     for it.
+5. **Vote.** If no blocker, should or overbuild is left, skip this step: the round is clean.
+   Otherwise launch all voters at the same time, fresh, with the brief in [vote.md](vote.md),
+   listing every blocker, should and overbuild left after triage. Collect every reply, and
+   relaunch a fresh voter for any that fails. Record each finding's tally in `vote`. A finding
+   with a majority of FIX votes (2 of 3) is fixed. Any other finding is `voted-down`.
+6. **Fix** each finding voted FIX with the smallest change that makes the repro pass: remove
+   the code for an overbuild. Add the repro as a test when the repo has a test setup. One
+   commit per finding, with its id in the commit message, then `fixed` (or `removed`) with the
+   commit. Never change behavior for a voted-down finding: it goes in the PR as a follow-up.
+7. **Check your fixes.** Run the checks again after fixing. If a fix grew the diff, look for a
    smaller one before the next round.
-7. **Decide.** The loop is done when this round's fresh adversaries produced no blocker or
-   should that you fixed or that is still open, and you changed no behavior code in this round.
-   Otherwise start the next round.
+8. **Decide.** The loop is done when this round had nothing voted FIX and you changed no
+   behavior code in it. Otherwise start the next round, unless the stop below applies.
 
-There is no round limit. Keep going until a round is clean. `scripts/report` notes stall
-signals in the PR (a fix that did not hold, proven findings that stop dropping, a diff that
-keeps growing) but nothing stops the loop. Each round, ask yourself whether your fixes are
-creating the next round's findings. If they are, make smaller fixes.
+Each round, ask yourself whether your fixes are creating the next round's findings. If they
+are, make smaller fixes. `scripts/report` notes stall signals (a fix that did not hold, fixed
+findings that stop dropping, a diff that keeps growing).
+
+### Stop after 10 rounds
+
+When a run of the loop reaches 10 rounds and the 10th still had something voted FIX, stop and
+ask the user with the harness's question tool (`AskUserQuestion` in Claude Code,
+`request_user_input` in Codex). Count from the first round of this run, because round numbers
+continue across post-PR runs. Put in the question the round count, the stall signals from
+`scripts/report`, and what the last few rounds fixed. Offer:
+
+- **Keep going** (recommended unless the stall signals show the fixes chasing themselves): run
+  more rounds, and ask again after 10 more.
+- **Stop here:** write `stopped` to `$STATE/stopped` and end the loop. The last round's fixes
+  stay unreviewed, and the PR section says so.
+
+This is the only time the loop stops for the user, apart from the last-resort cases in the
+other files (a model that cannot run, unrelated changes in the same files).
 
 ## When the loop is done
 
@@ -90,11 +108,10 @@ Run `scripts/report check` from this skill's folder and fix everything it lists.
 `full-stop` calls this after the PR is open, when babysitting changed the code. It says which
 kind:
 
-- **`post-pr-small`** (a CI fix, a review-bot finding, a conflict resolution): exactly one round
-  with all adversaries. Fill in the brief's "Focus" line with the previous reviewed head, which
-  is the last `head` in `rounds.tsv`. Fix what it proves, as in step 5, with no second round.
-- **`post-pr-full`** (new behavior or a big change): the normal loop over the whole change,
-  until a round is clean.
+- **`post-pr-small`**: exactly one round with all adversaries, and a vote if one is needed.
+  Fill in the brief's "Focus" line with the previous reviewed head, which is the last `head`
+  in `rounds.tsv`. Fix what is voted FIX, as in step 6, with no second round.
+- **`post-pr-full`**: the normal loop over the whole change, until a round is clean.
 
 Round numbers continue from the existing record. Afterwards `full-stop` refreshes the PR
 section.

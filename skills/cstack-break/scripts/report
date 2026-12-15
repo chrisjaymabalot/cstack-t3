@@ -8,7 +8,8 @@
   --state DIR        use this state directory instead of the current branch's
 
 The record lives in <git dir>/cstack/<branch>/ (see record.md next to SKILL.md):
-rounds.tsv and findings.tsv, both tab-separated with a header row.
+rounds.tsv and findings.tsv, both tab-separated with a header row, and `stopped` when the
+user ended the loop after round 10.
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-PROVEN = {"fixed", "closed", "open"}  # blockers and shoulds that reproduced
-LIVE = {"fixed", "open"}  # reproduced and judged real
+VOTED_ON = ("blocker", "should", "overbuild")
+LIVE = {"fixed", "removed", "open"}  # voted FIX, so the round changed behavior code
 START = "<!-- cstack-break:start -->"
 END = "<!-- cstack-break:end -->"
 MIN_GROWTH_LINES = 30  # below this, growth is noise, such as a few added tests
@@ -45,10 +46,26 @@ def read_tsv(path: Path) -> list[dict[str, str]]:
         ]
 
 
-def load(state: Path) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def load(state: Path) -> tuple[list[dict[str, str]], list[dict[str, str]], bool]:
     rounds = read_tsv(state / "rounds.tsv")
     findings = read_tsv(state / "findings.tsv")
-    return rounds, findings
+    return rounds, findings, (state / "stopped").exists()
+
+
+def live(f: dict[str, str]) -> bool:
+    return f["severity"] in VOTED_ON and f["status"] in LIVE
+
+
+def tally(f: dict[str, str]) -> tuple[int, int, int] | None:
+    parts = f.get("vote", "").split("/")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    fix, nit, not_real = (int(p) for p in parts)
+    return fix, nit, not_real
+
+
+def voted_fix(t: tuple[int, int, int]) -> bool:
+    return t[0] * 2 > sum(t)
 
 
 def size(r: dict[str, str]) -> int:
@@ -63,14 +80,12 @@ def flags(rounds: list[dict[str, str]], findings: list[dict[str, str]]) -> list[
     reopened = Counter(f["reopens"] for f in findings if f.get("reopens"))
     for fid, n in sorted(reopened.items()):
         out.append(f"{fid} came back after its fix ({n}x)")
-    live_by_round = Counter(
-        f["round"] for f in findings if f["severity"] in ("blocker", "should") and f["status"] in LIVE
-    )
+    live_by_round = Counter(f["round"] for f in findings if live(f))
     loop = [r["round"] for r in rounds if r.get("kind") in ("loop", "post-pr-full")]
     for i in range(len(loop) - 2):
         a, b, c = (live_by_round.get(x, 0) for x in loop[i : i + 3])
         if a and not (b < a or c < b):
-            out.append(f"proven findings did not drop over rounds {loop[i]}-{loop[i + 2]} ({a}, {b}, {c})")
+            out.append(f"fixed findings did not drop over rounds {loop[i]}-{loop[i + 2]} ({a}, {b}, {c})")
             break
     if len(rounds) > 1 and size(rounds[0]):
         grown = size(rounds[-1]) - size(rounds[0])
@@ -82,64 +97,64 @@ def flags(rounds: list[dict[str, str]], findings: list[dict[str, str]]) -> list[
 
 def outcome(f: dict[str, str]) -> str:
     s, commit, note = f["status"], f.get("commit", ""), f.get("note", "")
-    arb = f.get("arbiter", "")
     text = {
         "fixed": f"**Fixed** in {commit}" if commit else "**Fixed**",
         "removed": f"**Removed** in {commit}" if commit else "**Removed**",
-        "closed": "**Closed** by arbiter",
+        "voted-down": "**Voted down**",
         "dropped": "**Dropped**: did not reproduce",
         "filtered": "**Filtered** as a repeat",
-        "kept": "**Kept**",
         "noted": "**Noted**",
         "escalated": "**Escalated**: could not be reproduced, needs a human look",
         "open": "**Open**",
     }.get(s, f"**{s}**")
-    if arb == "finding-upheld":
-        text = "Disputed, arbiter upheld the finding. " + text
-    elif arb == "dispute-upheld":
-        text = "Disputed. " + text
+    t = tally(f)
+    if t:
+        text += f" (vote: {t[0]} fix, {t[1]} nit, {t[2]} not real)"
     if not note:
         return text
     return f"{text}. {note[0].upper()}{note[1:]}"
 
 
-def pr_section(rounds: list[dict[str, str]], findings: list[dict[str, str]]) -> str:
+def pr_section(rounds: list[dict[str, str]], findings: list[dict[str, str]], stopped: bool) -> str:
     by_round: dict[str, list[dict[str, str]]] = defaultdict(list)
     for f in findings:
         by_round[f["round"]].append(f)
     ran = {a.strip() for r in rounds for a in r.get("adversaries", "").split(",") if a.strip()}
     adversaries = sorted(ran or {a for f in findings for a in f.get("by", "").split("+") if a})
-    arbiter_calls = sum(1 for f in findings if f.get("arbiter"))
+    votes = sum(1 for r in rounds if r.get("voters"))
     lines = [START, "## Break loop", ""]
     lines.append(
         f"Rounds: {len(rounds)} · Adversaries: {', '.join(adversaries) or 'none reported'}"
-        f" · Arbiter calls: {arbiter_calls}"
+        f" · Votes: {votes}"
     )
     lines += [
         "",
-        "| Round | Kind | Blockers | Shoulds | Nits | Overbuild | Concerns | Dropped | Disputed | Filtered | Diff |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Round | Kind | Blockers | Shoulds | Overbuild | Nits | Concerns | Fixed | Voted down | Dropped | Filtered | Diff |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in rounds:
         fs = by_round.get(r["round"], [])
         count = lambda pred: sum(1 for f in fs if pred(f))  # noqa: E731
         lines.append(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | +{} −{} |".format(
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | +{} −{} |".format(
                 r["round"],
                 r.get("kind", "loop"),
-                count(lambda f: f["severity"] == "blocker" and f["status"] in PROVEN),
-                count(lambda f: f["severity"] == "should" and f["status"] in PROVEN),
-                count(lambda f: f["severity"] == "nit" and f["status"] != "dropped"),
-                count(lambda f: f["severity"] == "overbuild"),
+                count(lambda f: f["severity"] == "blocker" and bool(f.get("vote"))),
+                count(lambda f: f["severity"] == "should" and bool(f.get("vote"))),
+                count(lambda f: f["severity"] == "overbuild" and bool(f.get("vote"))),
+                count(lambda f: f["severity"] == "nit" and f["status"] not in ("dropped", "filtered")),
                 count(lambda f: f["severity"] == "concern"),
+                count(live),
+                count(lambda f: f["status"] == "voted-down"),
                 count(lambda f: f["status"] == "dropped"),
-                count(lambda f: bool(f.get("arbiter"))),
                 count(lambda f: f["status"] == "filtered"),
                 r.get("added") or 0,
                 r.get("removed") or 0,
             )
         )
     fl = flags(rounds, findings)
+    if stopped and rounds:
+        fl.insert(0, f"the user stopped the loop after round {rounds[-1]['round']}, so its fixes were not reviewed")
     lines += ["", "Flags: " + ("; ".join(fl) if fl else "none")]
     escalated = [f for f in findings if f["status"] == "escalated"]
     if escalated:
@@ -160,7 +175,7 @@ def pr_section(rounds: list[dict[str, str]], findings: list[dict[str, str]]) -> 
     return "\n".join(lines)
 
 
-def check(rounds: list[dict[str, str]], findings: list[dict[str, str]]) -> list[str]:
+def check(rounds: list[dict[str, str]], findings: list[dict[str, str]], stopped: bool) -> list[str]:
     problems: list[str] = []
     if not rounds:
         problems.append("rounds.tsv is missing or empty")
@@ -170,19 +185,19 @@ def check(rounds: list[dict[str, str]], findings: list[dict[str, str]]) -> list[
             problems.append(f"{fid} is still open")
         if f["status"] in ("fixed", "removed") and not f.get("commit") and f["severity"] != "nit":
             problems.append(f"{fid} is {f['status']} but has no commit")
-        if f["status"] == "kept" and not f.get("note"):
-            problems.append(f"{fid} was kept without a reason in note")
-        if f["status"] == "closed" and f.get("arbiter") != "dispute-upheld":
-            problems.append(f"{fid} is closed without an arbiter ruling")
-    if rounds:
+        if f["severity"] in VOTED_ON and f["status"] in ("fixed", "removed", "voted-down"):
+            t = tally(f)
+            if t is None:
+                problems.append(f"{fid} is {f['status']} but has no vote tally (FIX/NIT/NOT REAL, such as 2/1/0)")
+            elif voted_fix(t) != (f["status"] != "voted-down"):
+                problems.append(f"{fid} is {f['status']} but its vote was {f['vote']}")
+        if f["status"] == "filtered" and not f.get("note"):
+            problems.append(f"{fid} is filtered without naming the earlier finding in note")
+    if rounds and not stopped:
         last = rounds[-1]["round"]
-        live = [
-            f["id"]
-            for f in findings
-            if f["round"] == last and f["severity"] in ("blocker", "should") and f["status"] in LIVE
-        ]
-        if live and rounds[-1].get("kind") != "post-pr-small":
-            problems.append(f"last round {last} still had live findings ({', '.join(live)}): run another round")
+        fixed = [f["id"] for f in findings if f["round"] == last and live(f)]
+        if fixed and rounds[-1].get("kind") != "post-pr-small":
+            problems.append(f"last round {last} still fixed findings ({', '.join(fixed)}): run another round")
     return problems
 
 
@@ -210,12 +225,12 @@ def main(argv: list[str]) -> int:
     if cmd == "dir":
         print(state_dir())
         return 0
-    rounds, findings = load(state or state_dir())
+    rounds, findings, stopped = load(state or state_dir())
     if cmd == "pr":
-        print(pr_section(rounds, findings))
+        print(pr_section(rounds, findings, stopped))
         return 0
     if cmd == "check":
-        problems = check(rounds, findings)
+        problems = check(rounds, findings, stopped)
         for p in problems + notes(rounds):
             print(p)
         if not problems:

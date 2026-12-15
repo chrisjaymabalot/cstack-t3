@@ -21,9 +21,11 @@ cstack-fix ───┘                         └─ full-send ("full send") �
 3. **Break loop.**
    - **Each round:** fresh adversaries, one each from Claude, Codex and Gemini, get the
      identical brief and try to break the change. Every finding needs a repro.
-   - **The developer** reruns each repro, then fixes the finding or disputes it.
-   - **Disputes** go to an arbiter from a different model family than the developer.
-   - **Ending:** it repeats until a fresh round finds nothing, with no round limit.
+   - **The developer** reruns each repro and drops what does not reproduce.
+   - **The vote:** fresh voters, one per model family, decide which proven findings the goal
+     needs fixed. Only a finding with 2 of 3 FIX votes is fixed. The rest are listed in the PR.
+   - **Ending:** it repeats until a round has nothing voted to fix. After 10 rounds without
+     that, it stops and asks you.
 4. **PR.**
    - **Filing:** one PR, with every round's findings and stats in the description.
    - **Babysitting:** through CI and review bots. Post-PR changes get rechecked.
@@ -51,7 +53,7 @@ full stop                          # PR and babysit the current branch
 | `full-send` | "full send" | The same, then merge |
 | `frontend-design` | building or restyling a UI | Anthropic's design guidance: a deliberate visual direction, not template defaults |
 
-Models for the adversaries and the arbiter are set in
+Models for the adversaries and voters are set in
 [`skills/cstack-break/config.md`](skills/cstack-break/config.md).
 
 ## Install
