@@ -11,7 +11,7 @@ show.
 | Name | Provider | Model | Effort |
 | --- | --- | --- | --- |
 | Opus | Claude | `claude-opus-5-5` | high |
-| Sol | Codex | `gpt-6.2-sol` | high |
+| Astra | Codex | `gpt-6.3-astra` | medium |
 | Neon | Antigravity | `gemini-4-neon` | medium |
 
 ## Voters
