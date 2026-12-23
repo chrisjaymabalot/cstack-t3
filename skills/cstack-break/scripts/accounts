@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Choose native T3 targets for cstack reviews. Never authenticate or start agents."""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+from limits import check_limits
+
+HERE = Path(__file__).resolve().parent
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cstack"
+# Friendly name -> native T3 driver, model family, effort option.
+NATIVE = {
+    "claude": ("claudeAgent", "claude-", "effort"),
+    "codex": ("codex", "gpt-", "reasoningEffort"),
+    "gemini": ("antigravity", "gemini-", "thought_level"),
+}
+ROLES = ("primary", "secondary")
+
+
+def read(path):
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return data
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(f.name, path)
+
+
+def scopes():
+    paths = {}
+    result = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True)
+    if result.returncode == 0:
+        paths["project"] = Path(result.stdout.strip()).resolve() / "cstack" / "project-accounts.json"
+    paths["today"] = CONFIG / "today.json"
+    if "project" in paths:
+        state = subprocess.check_output([HERE / "report", "dir"], text=True).strip()
+        paths["run"] = Path(state) / "review-accounts.json"
+    return paths
+
+
+def preferences(path):
+    data = read(path)
+    if path.name == "today.json":
+        if data.get("date") != date.today().isoformat():
+            return {}
+        data = data["choices"]
+    if not isinstance(data, dict) or any(k not in NATIVE or v not in ROLES for k, v in data.items()):
+        raise ValueError(f"Invalid account choice in {path}")
+    return data
+
+
+def reviewers():
+    rows = {}
+    for line in (HERE.parent / "config.md").read_text().splitlines():
+        if not line.startswith("|"):
+            continue
+        name, provider, model, effort = [part.strip(" `") for part in line.strip("|").split("|")]
+        if name in ("Name", "---"):
+            continue
+        key = provider.lower()
+        if key not in NATIVE or key in rows or not model.startswith(NATIVE[key][1]):
+            raise ValueError(f"Invalid native provider or model for {name}")
+        rows[key] = (name, model, effort)
+    if rows.keys() != NATIVE.keys() or len({row[0] for row in rows.values()}) != len(NATIVE):
+        raise ValueError("Expected one distinct reviewer per native provider in config.md")
+    return rows
+
+
+def binding(key, role):
+    bindings = read(CONFIG / "accounts.json")
+    if bindings.keys() - NATIVE.keys():
+        raise ValueError("Unknown provider in accounts.json")
+    mapping = bindings.get(key, {})
+    if (not isinstance(mapping, dict) or mapping.keys() - set(ROLES)
+            or any(not isinstance(v, str) or not v.strip() for v in mapping.values())
+            or len(set(mapping.values())) != len(mapping)):
+        raise ValueError(f"Invalid or duplicate {key} instance IDs in accounts.json")
+    if role not in mapping and (key in bindings or role != "primary"):
+        raise ValueError(f"No {key} {role} binding in {CONFIG / 'accounts.json'}")
+    return mapping.get(role)
+
+
+def choices(paths, skip=()):
+    selected = {key: ("primary", "default") for key in NATIVE}
+    for scope, path in paths.items():
+        for key, role in preferences(path).items():
+            selected[key] = role, scope
+    for key, (role, scope) in selected.items():
+        if key not in skip:
+            yield key, role, scope, binding(key, role)
+
+
+def resolve(paths, providers, retained):
+    rows = reviewers()
+    targets = {}
+    for name, row in retained.items():
+        expected, model, effort = rows[row["provider"]]
+        option = NATIVE[row["provider"]][2]
+        if (name != expected or row["target"]["model"] != model
+                or row["target"]["options"] != {option: effort}):
+            raise ValueError("Reviewer configuration changed. Start a fresh review round.")
+    skip = {row["provider"] for row in retained.values()}
+    for key, role, scope, instance in choices(paths, skip):
+        name, model, effort = rows[key]
+        driver, _, option = NATIVE[key]
+        label = f"{name} ({key} {role})"
+        matches = [p for p in providers if p["driverKind"] == driver
+                   and (instance is None or p["providerInstanceId"] == instance)]
+        if len(matches) != 1:
+            raise ValueError(f"{label}: expected one {driver} instance ({instance or 'unmapped'}), "
+                             f"found {len(matches)}. Check {CONFIG / 'accounts.json'}")
+        provider = matches[0]
+        pid = provider["providerInstanceId"]
+        if (not isinstance(pid, str) or not pid.strip() or provider["canRunChildTask"] is not True
+                or provider.get("canRunCrossProviderChildTask") is False):
+            raise ValueError(f"{label}: {pid} cannot run a child task")
+        offered = next((m for m in provider["models"] if m["id"] == model), None)
+        if not offered:
+            hint = " Check the full catalog with a model search." if provider.get("omittedModels") else ""
+            raise ValueError(f"{label}: {pid} does not list {model}.{hint}")
+        if not any(o["id"] == option and effort in o["values"] for o in offered.get("options") or []):
+            raise ValueError(f"{label}: {pid} lacks {option}={effort} for {model}")
+        targets[name] = {"provider": key, "account": role, "scope": scope,
+                         "target": {"providerInstanceId": pid, "model": model, "options": {option: effort}}}
+    return targets
+
+
+def record(log, entry):
+    with log.open("a") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+def head():
+    return subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], text=True).strip()
+
+
+def previous_results(log, number, phase, commit):
+    """Resume the same batch only after every outstanding task has settled."""
+    last = json.loads(log.read_text().splitlines()[-1]) if log.exists() else None
+    if phase == "vote" and (not last or number != last["round"]):
+        raise ValueError("A vote requires a completed review for the same round")
+    if not last:
+        return {}
+    if number < last["round"]:
+        raise ValueError("Round numbers cannot go backwards")
+    if last.get("verified"):
+        if number == last["round"]:
+            if last["phase"] != "review" or phase != "vote":
+                raise ValueError("Batch already completed")
+            if last.get("head") != commit:
+                raise ValueError("HEAD changed. Start a fresh review round.")
+        return {}
+    active = last.get("outstanding", list(last["reviewers"]))
+    if active:
+        raise ValueError(f"Resolve outstanding tasks before retrying: {', '.join(active)}")
+    if number > last["round"] and phase == "review":
+        return {}
+    if (number, phase) != (last["round"], last["phase"]):
+        raise ValueError(f"Round {last['round']} {last['phase']} incomplete")
+    if last.get("head") != commit:
+        raise ValueError("HEAD changed. Start a fresh review round.")
+    return {name: last["reviewers"][name] for name in last["accepted"]}
+
+
+def check_results(log, number, phase, replies):
+    """Require complete results from the intended instances before triage or tally."""
+    batch = json.loads(log.read_text().splitlines()[-1])
+    if batch["round"] != number or batch["phase"] != phase or "reviewers" not in batch:
+        raise ValueError("No recorded plan for this round and phase")
+    changed = batch.get("head") != head()
+    issues = []
+    accepted = set(batch.get("accepted", []))
+    outstanding = set(batch.get("outstanding", batch["reviewers"]))
+    for name, row in batch["reviewers"].items():
+        if name in accepted and name not in replies:
+            continue
+        target = row["target"]
+        reply = replies.get(name, {})
+        if reply.get("status") in ("completed", "failed", "cancelled", "interrupted", "not_started"):
+            outstanding.discard(name)
+        elif name in replies:
+            outstanding.add(name)
+        if reply.get("quotaHit") is True:
+            reason = "quota reached, pause without retrying"
+        elif reply.get("status") != "completed" or reply.get("unusable") is True:
+            reason = "no completed result"
+        elif reply.get("providerInstanceId") != target["providerInstanceId"]:
+            reason = "unexpected instance"
+        elif (reply.get("executedModel") or reply.get("model")) != target["model"]:
+            reason = "unexpected model"
+        else:
+            accepted.add(name)
+            continue
+        accepted.discard(name)
+        issues.append(f"{name} ({target['providerInstanceId']}): {reason}")
+    if changed:
+        # Remember stopped tasks so a new round is possible, but discard old results.
+        record(log, dict(batch, accepted=[], outstanding=sorted(outstanding)))
+        raise ValueError("HEAD changed. Start a fresh review round once outstanding tasks settle.")
+    if issues:
+        record(log, dict(batch, accepted=sorted(accepted), outstanding=sorted(outstanding)))
+        raise ValueError(f"{phase} incomplete. " + " | ".join(issues))
+    record(log, {"round": number, "phase": phase, "head": batch["head"], "verified": True})
+    print(f"Round {number} {phase} complete")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command")
+    use = commands.add_parser("use", help="set or clear a review preference")
+    use.add_argument("provider", choices=NATIVE)
+    use.add_argument("account", choices=(*ROLES, "inherit"))
+    scope = use.add_mutually_exclusive_group(required=True)
+    for key in ("run", "project", "today"):
+        scope.add_argument("--" + key, dest="scope", action="store_const", const=key)
+    plan = commands.add_parser("plan", help="validate a T3 capabilities JSON object on stdin")
+    plan.add_argument("--record", metavar=("ROUND", "PHASE"), nargs=2)
+    check = commands.add_parser("check", help="check terminal task results on stdin against the plan")
+    check.add_argument("round", type=int)
+    check.add_argument("phase", choices=("review", "vote"))
+    args = parser.parse_args()
+    paths = scopes()
+    if args.command == "use":
+        if args.scope not in paths:
+            parser.error("Run this in the project checkout")
+        path = paths[args.scope]
+        data = preferences(path)
+        if args.account == "inherit":
+            data.pop(args.provider, None)
+        else:
+            binding(args.provider, args.account)
+            data[args.provider] = args.account
+        if args.scope == "today":
+            data = {"date": date.today().isoformat(), "choices": data}
+        save(path, data)
+    if args.command == "check":
+        if "run" not in paths:
+            parser.error("Run this in the project checkout")
+        check_results(paths["run"].with_name("review-targets.jsonl"), args.round, args.phase, json.load(sys.stdin))
+        return
+    if args.command != "plan":
+        for key, role, source, pid in choices(paths):
+            print(f"{key}: {role} ({source}) -> {pid or 'require a single native instance'}")
+        return
+
+    retained = {}
+    if args.record:
+        number, phase = args.record
+        if "run" not in paths or not number.isdecimal() or int(number) < 1 or phase not in ("review", "vote"):
+            parser.error("--record needs a project checkout, positive round number and review or vote")
+        state = paths["run"].parent
+        log = state / "review-targets.jsonl"
+        commit = head()
+        retained = previous_results(log, int(number), phase, commit)
+    targets = resolve(paths, json.load(sys.stdin)["providers"], retained)
+    check_limits(targets)
+    if args.record:
+        state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        entry = {"round": int(number), "phase": phase, "head": commit,
+                 "reviewers": {**retained, **targets}, "accepted": sorted(retained),
+                 "outstanding": sorted(targets)}
+        record(log, entry)
+    print(json.dumps(targets, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"cstack accounts: {exc}")

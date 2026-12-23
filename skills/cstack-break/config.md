@@ -12,7 +12,7 @@ show.
 | --- | --- | --- | --- |
 | Opus | Claude | `claude-opus-5-5` | high |
 | Astra | Codex | `gpt-6.3-astra` | medium |
-| Neon | Antigravity | `gemini-4-neon` | medium |
+| Neon | Gemini | `gemini-4-neon` | medium |
 
 ## Voters
 

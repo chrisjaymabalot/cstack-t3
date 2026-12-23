@@ -4,6 +4,7 @@
 #   cstack install     link every skill and this command (safe to rerun)
 #   cstack update      git pull --ff-only, then install
 #   cstack status      show the checkout and what is linked where
+#   cstack accounts    show or set review accounts (accounts --help for details)
 #   cstack uninstall   remove every link that points into this checkout
 #   cstack upstream [skill]
 #                      list skills adapted from other repos that changed upstream since they
@@ -157,6 +158,7 @@ case "${1:-}" in
   install) cmd_install ;;
   update) cmd_update ;;
   status) cmd_status ;;
+  accounts) shift; exec "$CSTACK_DIR/skills/cstack-break/scripts/accounts" "$@" ;;
   uninstall) cmd_uninstall ;;
   upstream) shift; cmd_upstream "${1:-}" ;;
   *) sed -n '2,12p' "$(resolve "$0")" | sed 's/^# \{0,1\}//'; exit 2 ;;

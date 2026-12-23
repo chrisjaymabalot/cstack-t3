@@ -42,11 +42,14 @@ setting, would otherwise force a fix and another full round.
 
 1. **Record.** Append the round to `rounds.tsv` with the head SHA and diff size. Fill in
    `adversaries` once all have replied, and `voters` if a vote ran.
-2. **Launch** all adversaries at the same time, fresh, with the brief in
+2. **Launch.** Resolve [review accounts](accounts.md) before starting any agent.
+   Launch all adversaries at the same time, fresh, with the brief in
    [adversary.md](adversary.md). [launch.md](launch.md) says how. Change no code while they
    run.
-3. **Collect** every reply. If one fails or returns garbage, launch a fresh one with the same
-   brief. Never count a failed adversary as a clean result.
+3. **Collect** every reply. Follow [quota and completion](accounts.md#quota-and-completion)
+   before accepting the batch. Pause on quota or authentication failures. For an ordinary
+   terminal failure or unusable reply, retry that reviewer with the same brief and account.
+   Never count a failed adversary as a clean result.
 4. **Triage.** Log each finding in `findings.tsv` first, then:
    - **Merge duplicates.** Findings with the same cause become one row, with `by` naming
      every adversary that reported it.
@@ -62,10 +65,11 @@ setting, would otherwise force a fix and another full round.
      not, mark it `escalated`, so it is flagged at the top of the PR. The loop does not wait
      for it.
 5. **Vote.** If no blocker, should or overbuild is left, skip this step: the round is clean.
-   Otherwise launch all voters at the same time, fresh, with the brief in [vote.md](vote.md),
-   listing every blocker, should and overbuild left after triage. Collect every reply, and
-   relaunch a fresh voter for any that fails. Record each finding's tally in `vote`. A finding
-   with a majority of FIX votes (2 of 3) is fixed. Any other finding is `voted-down`.
+   Otherwise repeat the [account check](accounts.md) for the vote. Launch all voters at the
+   same time, fresh, with the brief in [vote.md](vote.md),
+   listing every blocker, should and overbuild left after triage. Apply the same
+   completion and retry rules as step 3. Require all votes. Record each finding's tally in
+   `vote`. Fix a finding with a majority of FIX votes (2 of 3). Mark others `voted-down`.
 6. **Fix** each finding voted FIX with the smallest change that makes the repro pass: remove
    the code for an overbuild. Add the repro as a test when the repo has a test setup. One
    commit per finding, with its id in the commit message, then `fixed` (or `removed`) with the

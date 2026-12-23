@@ -17,9 +17,16 @@ because the folder is named after the branch.
 | `goal.md` | the goal step ([goal.md](goal.md)) | The confirmed goal. Frozen: only the user can change it. |
 | `ending` | the goal step, and `full-send` | One word: `full-stop` or `full-send`. |
 | `proof.md` | `cstack-build`, `cstack-fix` | How the change was proven: commands, outputs, screenshot paths. |
+| `pending.md` | `cstack-break` | Private recovery details for a blocked batch. Exclude from PRs. |
+| `review-accounts.json` | `cstack accounts use --run` | Optional per-provider choices for this run. |
+| `review-targets.jsonl` | `cstack accounts plan --record` | Private plans, partial results and verification by commit, round and phase. Never copy these to PRs. |
 | `rounds.tsv` | `cstack-break` | One row per round. |
 | `findings.tsv` | `cstack-break` | One row per finding. |
 | `stopped` | `cstack-break` | Present only when the user stopped the loop after round 10 with fixes unreviewed. |
+
+A recorded plan describes intended targets. A successful `accounts check` appends a
+verification row. `report check` blocks an unfinished batch or an unresolved `pending.md`.
+Only completed replies count in `rounds.tsv`.
 
 ## rounds.tsv
 
@@ -32,7 +39,7 @@ round	kind	adversaries	voters	base	head	added	removed	started	note
 - `round`: 1, 2, 3… Never reused, also across post-PR rounds.
 - `kind`: `loop`, `post-pr-small` or `post-pr-full`.
 - `adversaries`: the names from [config.md](config.md) that ran this round, comma-separated
-  (`Opus,Sol,Neon`). Fill it in once all replied, including adversaries that found nothing.
+  (`Opus,Astra,Neon`). Fill it in once all replied, including adversaries that found nothing.
 - `voters`: the names that voted this round, the same way. Empty when no vote was needed.
 - `base`, `head`: full SHAs. `head` is the commit the adversaries reviewed.
 - `added`, `removed`: from `git diff --numstat <base> <head>`, summed over the change.

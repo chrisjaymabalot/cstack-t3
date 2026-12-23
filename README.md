@@ -56,6 +56,17 @@ full stop                          # PR and babysit the current branch
 Models for the adversaries and voters are set in
 [`skills/cstack-break/config.md`](skills/cstack-break/config.md).
 
+## Review accounts
+
+Run `cstack accounts` in the checkout to see the effective choices. Reviews and votes
+default to each provider's primary instance. They leave your developer thread alone.
+Use `cstack accounts use claude secondary --run` for the current branch,
+`--today` for the day or `--project` across the project's local worktrees.
+Replace `secondary` with `inherit` to clear an override at the same scope.
+
+[Account setup and launch checks](skills/cstack-break/accounts.md) explains machine-local
+bindings and how to validate the selected native instances before starting a batch.
+
 ## Install
 
 On each machine, clone it wherever you keep projects, then run `install` from that checkout.
