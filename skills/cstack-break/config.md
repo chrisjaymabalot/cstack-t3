@@ -10,8 +10,8 @@ show.
 
 | Name | Provider | Model | Effort |
 | --- | --- | --- | --- |
-| Opus | Claude | `claude-opus-5-5` | high |
-| Astra | Codex | `gpt-6.3-astra` | medium |
+| Opus | Claude | `claude-opus-5-6` | high |
+| Astra | Codex | `gpt-6.3-astra` | high |
 | Neon | Gemini | `gemini-4-neon` | medium |
 
 ## Voters

@@ -207,6 +207,18 @@ class ReviewAccounts(unittest.TestCase):
         self.assertIn("HEAD", self.cli("check", *args, data=replies, ok=False))
         self.assertEqual(len(json.loads(self.cli("plan", "--record", "2", "review"))), 3)
 
+    def test_executed_model_may_carry_the_configured_effort(self):
+        args = ("1", "review")
+        targets = json.loads(self.cli("plan", "--record", *args))
+        replies = {name: dict(status="completed", **entry["target"]) for name, entry in targets.items()}
+        model = replies["Neon"]["model"]
+        effort = replies["Neon"]["options"]["thought_level"]
+        for executed in (f"{model}-other", f"{model}-{effort}-other"):
+            replies["Neon"]["executedModel"] = executed
+            self.assertIn("unexpected model", self.cli("check", *args, data=replies, ok=False))
+        replies["Neon"]["executedModel"] = f"{model}-{effort}"
+        self.cli("check", *args, data=replies)
+
     def test_partial_review_and_vote_are_blocked(self):
         for phase in ("review", "vote"):
             args = ("1", phase)

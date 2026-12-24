@@ -189,6 +189,8 @@ def check_results(log, number, phase, replies):
         if name in accepted and name not in replies:
             continue
         target = row["target"]
+        # T3 can report the effort as part of the model, such as gemini-4-neon-medium.
+        models = [target["model"], *(f"{target['model']}-{effort}" for effort in target["options"].values())]
         reply = replies.get(name, {})
         if reply.get("status") in ("completed", "failed", "cancelled", "interrupted", "not_started"):
             outstanding.discard(name)
@@ -200,7 +202,7 @@ def check_results(log, number, phase, replies):
             reason = "no completed result"
         elif reply.get("providerInstanceId") != target["providerInstanceId"]:
             reason = "unexpected instance"
-        elif (reply.get("executedModel") or reply.get("model")) != target["model"]:
+        elif (reply.get("executedModel") or reply.get("model")) not in models:
             reason = "unexpected model"
         else:
             accepted.add(name)
